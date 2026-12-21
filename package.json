@@ -20,17 +20,19 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "lighthouse": "lhci autorun"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "typescript": "5.9.3",
     "@eslint/js": "9.39.5",
+    "@lhci/cli": "^0.18.0",
     "@playwright/test": "^1.65.1",
     "eslint": "9.39.5",
     "eslint-config-next": "16.3.8",
     "globals": "17.14.0",
     "prettier": "3.10.1",
+    "typescript": "5.9.3",
     "typescript-eslint": "8.73.0"
   }
 }
