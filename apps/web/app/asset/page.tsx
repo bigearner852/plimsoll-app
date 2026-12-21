@@ -22,6 +22,8 @@ import {
   type TomlCheck,
 } from "@plimsoll/sdk";
 import { Breadcrumb } from "@/components/Breadcrumb";
+import { JsonLd } from "@/components/JsonLd";
+import { PullToRefresh } from "@/components/PullToRefresh";
 import {
   CopyButton,
   DisputeConfirmModal,
@@ -58,6 +60,7 @@ import {
   type Origin,
   type ReportView,
 } from "@/lib/data";
+import { coverageJsonLd } from "@/lib/jsonld";
 import { useRefreshIntervalSetting } from "@/lib/refresh-interval";
 import { RefreshControls } from "@/components/RefreshControls";
 import { HistoryChart, type HistoryPoint } from "@/components/HistoryChart";
@@ -226,7 +229,7 @@ function AssetContent({ query }: { query: ReturnType<typeof assetFromSearch> }) 
           const report = reportFromEvent(ev);
           if (report) setAsset((prev) => (prev ? withReport(prev, report) : prev));
           // Coverage and supply figures move with the report: read them again.
-          refresh();
+          void refresh();
         })
       : null;
     const poll = window.setInterval(refresh, PENDING_POLL_MS);
@@ -299,6 +302,8 @@ function AssetContent({ query }: { query: ReturnType<typeof assetFromSearch> }) 
 
   return (
     <>
+      <PullToRefresh onRefresh={refresh} />
+      <JsonLd id="asset-coverage-jsonld" data={coverageJsonLd(asset, { now })} />
       <Breadcrumb
         items={[
           { label: "Home", href: "/" },

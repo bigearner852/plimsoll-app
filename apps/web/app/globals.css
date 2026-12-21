@@ -200,6 +200,8 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading-normal);
   -webkit-font-smoothing: antialiased;
+  /* Keep the browser's own pull-to-refresh from competing with the app gesture. */
+  overscroll-behavior-y: contain;
 }
 a {
   color: var(--sea);
@@ -1710,6 +1712,61 @@ button.filter-toggle {
 .dispute-toast > .notice {
   pointer-events: auto;
   box-shadow: var(--shadow-toast);
+}
+
+/* mobile pull-to-refresh */
+.pull-to-refresh {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.pull-to-refresh-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-md);
+  transition: opacity 120ms ease;
+}
+.pull-to-refresh-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid var(--line);
+  border-top-color: var(--sea);
+  border-radius: 50%;
+}
+.pull-to-refresh-spinner.spinning {
+  animation: pull-refresh-spin 0.8s linear infinite;
+}
+@keyframes pull-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pull-to-refresh-pill {
+    transition: none;
+  }
+  .pull-to-refresh-spinner.spinning {
+    animation: none;
+  }
+}
+@media print {
+  .pull-to-refresh {
+    display: none;
+  }
 }
 
 /* reporter directory filters */
