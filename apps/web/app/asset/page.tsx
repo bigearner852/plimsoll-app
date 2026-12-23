@@ -31,6 +31,7 @@ import {
   HashVerificationStatus,
   Skeleton,
   Stat,
+  StatusDot,
   StatusPill,
   TierLegend,
   TierPill,
@@ -42,6 +43,7 @@ import {
   type HashVerificationState,
 } from "@/components/ui";
 import { LiveUpdates } from "@/components/LiveUpdates";
+import { CsvExportButton } from "@/components/CsvExportButton";
 import { assetFromSearch } from "@/lib/asset-query";
 import { AssetTitleManager, formatAssetTitle } from "@/lib/asset-title";
 import { EXTERNAL_REL, config, explorer } from "@/lib/config";
@@ -66,6 +68,7 @@ import { RefreshControls } from "@/components/RefreshControls";
 import { HistoryChart, type HistoryPoint } from "@/components/HistoryChart";
 import {
   addWatch,
+  coverageDroppedBelow,
   isWatching,
   notifyIfUnder,
   removeWatch,
@@ -96,11 +99,39 @@ export default function AssetPage() {
 }
 
 function AssetDetail() {
-  const query = assetFromSearch(useSearchParams().toString(), config.network.networkPassphrase);
-  return <AssetContent key={query.ok ? query.sac : ""} query={query} />;
+  const search = useSearchParams();
+  const tab = search.get("tab") ?? "reports";
+  const query = assetFromSearch(search.toString(), config.network.networkPassphrase);
+  return <AssetContent key={query.ok ? query.sac : ""} query={query} tab={tab} />;
 }
 
-function AssetContent({ query }: { query: ReturnType<typeof assetFromSearch> }) {
+function TabNav({
+  tabs,
+  active,
+  onTabChange,
+}: {
+  tabs: Record<string, string>;
+  active: string;
+  onTabChange: (tab: string) => void;
+}) {
+  return (
+    <div className="tab-nav" style={{ display: "flex", gap: 8, marginBottom: 24 }}>
+      {Object.entries(tabs).map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          className={`tab-btn ${active === label ? "active" : ""}`}
+          onClick={() => onTabChange(key)}
+          style={{ padding: "6px 12px", fontSize: "0.85rem", borderRadius: "4px" }}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AssetContent({ query, tab }: { query: ReturnType<typeof assetFromSearch>; tab?: string }) {
   const sac = query.ok ? query.sac : "";
   const [assetState, setAsset] = useState<AssetView | null | undefined>(undefined);
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
@@ -110,6 +141,15 @@ function AssetContent({ query }: { query: ReturnType<typeof assetFromSearch> }) 
   const [disputeSubmitting, setDisputeSubmitting] = useState(false);
   const [disputeError, setDisputeError] = useState<string | null>(null);
   const [disputeNotice, setDisputeNotice] = useState<string | null>(null);
+  const tabNames = {
+    reports: "Reports",
+    details: "Details",
+    supply: "Supply",
+  };
+  const tabKey = typeof tab !== "undefined" ? tab : "reports";
+  const [activeTab, setActiveTab] = useState(
+    tabNames[tabKey as keyof typeof tabNames] || tabNames.reports,
+  );
 
   const handleConfirmDispute = async () => {
     if (!disputeReport) return;
@@ -300,6 +340,13 @@ function AssetContent({ query }: { query: ReturnType<typeof assetFromSearch> }) 
   const status = statusOf(c?.bps, c?.reportAsOf, c?.supplyPostedAt, now);
   const tiers = [Tier.AuditorSigned, Tier.IssuerSigned, Tier.Transcribed];
 
+  const setTab = (tabKey: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", tabKey);
+    window.history.pushState({}, "", url.pathname + url.search);
+    setActiveTab(tabNames[tabKey as keyof typeof tabNames] || tabNames.reports);
+  };
+
   return (
     <>
       <PullToRefresh onRefresh={refresh} />
@@ -346,10 +393,11 @@ function AssetContent({ query }: { query: ReturnType<typeof assetFromSearch> }) 
             onRefresh={refresh}
           />
           <div className="row">
+            <StatusDot status={status} />
             <StatusPill status={status} />
             {c ? <TierPill tier={c.tier} /> : null}
             <Link
-              href={`/share/?sac=${encodeURIComponent(asset.sac)}`}
+              href={`/share/?sac=${encodeURIComponent(asset.sac)}&tab=${encodeURIComponent(tabKey)}`}
               className="button secondary"
               style={{ padding: "6px 12px", fontSize: "0.85rem" }}
             >
@@ -368,6 +416,8 @@ function AssetContent({ query }: { query: ReturnType<typeof assetFromSearch> }) 
           </div>
         </div>
       </div>
+
+      <TabNav tabs={tabNames} active={activeTab} onTabChange={setTab} />
 
       <section className="card mt" aria-labelledby="coverage-h">
         <h2 id="coverage-h" className="sr-only">
@@ -436,17 +486,26 @@ function AssetContent({ query }: { query: ReturnType<typeof assetFromSearch> }) 
       </div>
 
       <div className="spread">
-        <h2>Reserve reports</h2>
-        {!watcher && Object.values(asset.reports).some(Boolean) ? (
-          <button
-            type="button"
-            className="secondary"
-            onClick={connectWatcher}
-            disabled={connecting}
-          >
-            {connecting ? "Checking wallet…" : "Connect watcher wallet"}
-          </button>
-        ) : null}
+        <div>
+          <h2>Reserve reports</h2>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <CsvExportButton
+            rows={reportCsvRows(asset, pending, names)}
+            filename="plimsoll-reserve-reports"
+            label="Export CSV"
+          />
+          {!watcher && Object.values(asset.reports).some(Boolean) ? (
+            <button
+              type="button"
+              className="secondary"
+              onClick={connectWatcher}
+              disabled={connecting}
+            >
+              {connecting ? "Checking wallet…" : "Connect watcher wallet"}
+            </button>
+          ) : null}
+        </div>
       </div>
       {walletStatus ? (
         <p className="sub" role="status">
@@ -593,9 +652,12 @@ function AssetContent({ query }: { query: ReturnType<typeof assetFromSearch> }) 
 function Provenance({ view }: { view: { txHash?: string; origin: Origin } }) {
   if (view.txHash) {
     return (
-      <a href={explorer.tx(view.txHash)} target="_blank" rel="noreferrer">
-        transaction
-      </a>
+      <>
+        <a href={explorer.tx(view.txHash)} target="_blank" rel="noreferrer">
+          transaction
+        </a>{" "}
+        <CopyButton value={view.txHash} label="transaction hash" variant="icon" />
+      </>
     );
   }
   if (view.origin === "chain") return <>read from contract state, no transaction recorded</>;
@@ -706,6 +768,52 @@ function ReportRow({
       </td>
     </tr>
   );
+}
+
+function reportCsvRows(
+  asset: AssetView,
+  pending: PendingReport[],
+  names: ReadonlyMap<string, string>,
+) {
+  const supply = asset.supply?.amount;
+  const rows: Array<{
+    tier: string;
+    reserves: string;
+    covers: string;
+    asOf: string;
+    signedBy: string;
+    document: string;
+    documentHash: string;
+    status: string;
+  }> = [];
+
+  for (const tier of [Tier.AuditorSigned, Tier.IssuerSigned, Tier.Transcribed]) {
+    const r = asset.reports[tier];
+    if (r) rows.push(reportCsvRow(r, supply, names, "Confirmed"));
+  }
+  for (const p of pendingFor(pending, asset.sac)) {
+    rows.push(reportCsvRow(toView(p), supply, names, "Pending"));
+  }
+  return rows;
+}
+
+function reportCsvRow(
+  report: ReportView,
+  supply: bigint | undefined,
+  names: ReadonlyMap<string, string>,
+  status: string,
+) {
+  const bps = supply && supply > 0n ? Number((report.amount * 10_000n) / supply) : 0;
+  return {
+    tier: tierLabel(report.tier),
+    reserves: formatUnits(report.amount),
+    covers: bpsToPercent(bps) ?? "—",
+    asOf: new Date(report.asOf * 1000).toISOString().slice(0, 10),
+    signedBy: names.get(report.reporter) ?? shortAddress(report.reporter),
+    document: report.docUri,
+    documentHash: shortAddress(report.docHash, 8),
+    status,
+  };
 }
 
 type CheckState =
@@ -937,9 +1045,9 @@ function SupplySection({
         Posted by {posterName ? `${posterName}, ` : null}
         <a className="mono" href={explorer.account(poster)} target="_blank" rel="noreferrer">
           {shortAddress(poster)}
-        </a>
-        . Breakdown hash <code className="break">{hash}</code>{" "}
-        <CopyButton value={hash} label="breakdown hash" />
+        </a>{" "}
+        <CopyButton value={poster} label="supply poster address" variant="icon" />. Breakdown hash{" "}
+        <code className="break">{hash}</code> <CopyButton value={hash} label="breakdown hash" />
       </p>
       {breakdown ? (
         <div className="table-wrap">
@@ -1220,15 +1328,30 @@ function WatchButton({ sac, code, bps, status }: WatchButtonProps) {
     if (typeof window === "undefined") return false;
     return isWatching(sac);
   });
+  const [notice, setNotice] = useState<string | null>(null);
+  const previousStatus = useRef<WatchButtonProps["status"] | undefined>(undefined);
+
+  useEffect(() => {
+    if (watching && coverageDroppedBelow(previousStatus.current, status) && bps != null) {
+      notifyIfUnder(sac, code, bps, status);
+    }
+    previousStatus.current = status;
+  }, [watching, sac, code, bps, status]);
 
   const toggle = useCallback(async () => {
     if (watching) {
       removeWatch(sac);
       setWatching(false);
+      setNotice("Removed from your browser watchlist.");
     } else {
       const granted = await requestNotificationPermission();
       addWatch({ sac, code, thresholdBps: 10_000 });
       setWatching(true);
+      setNotice(
+        granted
+          ? "Added to your browser watchlist. You will be notified when coverage falls below 100%."
+          : "Added to your browser watchlist, but browser notifications are unavailable or blocked.",
+      );
       if (granted && bps != null) {
         notifyIfUnder(sac, code, bps, status);
       }
@@ -1236,19 +1359,26 @@ function WatchButton({ sac, code, bps, status }: WatchButtonProps) {
   }, [watching, sac, code, bps, status]);
 
   return (
-    <button
-      type="button"
-      className="secondary"
-      onClick={() => void toggle()}
-      aria-pressed={watching}
-      style={{ marginBottom: 8 }}
-      title={
-        watching
-          ? "Remove from watchlist"
-          : "Watch this asset — get a browser notification when coverage drops below 100%"
-      }
-    >
-      {watching ? "★ Watching" : "☆ Watch"}
-    </button>
+    <>
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => void toggle()}
+        aria-pressed={watching}
+        style={{ marginBottom: 8 }}
+        title={
+          watching
+            ? "Remove from watchlist"
+            : "Watch this asset — get a browser notification when coverage drops below 100%"
+        }
+      >
+        {watching ? "★ Watching" : "☆ Watch"}
+      </button>
+      {notice ? (
+        <p className="sub" role="status" aria-live="polite">
+          {notice}
+        </p>
+      ) : null}
+    </>
   );
 }
